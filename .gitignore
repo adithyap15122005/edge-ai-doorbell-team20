@@ -6,3 +6,4 @@ __pycache__/
 tmp/
 TEAMS.csv
 results_demo.json
+/output/pdf/

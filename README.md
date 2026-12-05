@@ -92,12 +92,12 @@ window to the ESP32-S3. All inference runs on the board once the bytes arrive.
 
 | Time | Speaker | Capture on screen |
 |---|---|---|
-| 0:00–0:45 | Member 1 | Show the board and six gestures. Explain the 50 Hz, two-second windows, the held-out split and float baseline. |
-| 0:45–1:35 | Member 2 | Upload PTQ2, show INFO identifying ptq2, and show run_on_board.py finishing. Explain scales, the ternary codes, and int32 bias. |
-| 1:35–2:25 | Member 3 | Upload QAT2, show INFO identifying qat2, and show run_on_board.py finishing. Explain the STE and point out the PTQ2-to-QAT2 change. |
-| 2:25–3:30 | Member 4 | Use the notebook to explain the actual cold/warm and kernel measurements, then defend the model chosen for the doorbell. |
+| 0:00–0:50 | Member 1 | Show the board and six gestures. Explain the 50 Hz, two-second windows, the held-out split and float baseline. |
+| 0:50–1:40 | Member 2 | Upload PTQ2, show INFO identifying ptq2, and show run_on_board.py finishing. Explain scales, the ternary codes, and int32 bias. |
+| 1:40–2:30 | Member 3 | Upload QAT2, show INFO identifying qat2, and show run_on_board.py finishing. Explain the STE and point out the PTQ2-to-QAT2 change. |
+| 2:30–3:20 | Member 4 | Use the notebook to explain the actual cold/warm and kernel measurements, then defend the model chosen for the doorbell. |
 
-Record real footage of the physical board and use each member's own voice. The uploads and
+Each member has the same speaking time. Record real footage of the physical board and use each member's own voice. The uploads and
 script runs can be recorded in advance and trimmed while keeping both INFO lines and both
 completed result summaries visible. When filming, use
 python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out .tmp/video_ptq2.json
