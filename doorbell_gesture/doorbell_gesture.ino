@@ -3,6 +3,7 @@
 // Tools menu: ESP32S3 Dev Module · USB CDC On Boot: Enabled · PSRAM: OPI PSRAM.
 //
 // The model lives in model.h (written by export_model.py from your .npz) and runs in mlp.h.
+// The ESP32-S3 native USB port and the USB-to-UART bridge both accept commands.
 // Upload once per model. Everything else is a command from the laptop: you should not need
 // to change this file.
 //
@@ -179,6 +180,11 @@ static void handle(Stream &s, char *line) {
 void setup() {
   Serial.begin(921600);
   Serial.setTimeout(50);
+#if ARDUINO_USB_CDC_ON_BOOT
+  Serial0.setRxBufferSize(4096);
+  Serial0.begin(921600);
+  Serial0.setTimeout(50);
+#endif
   crcInit();
   mlpBegin();
   evictLen = 256 * 1024;                               // bigger than the S3's data cache
@@ -186,12 +192,32 @@ void setup() {
   if (evictBuf) memset(evictBuf, 1, evictLen); else evictLen = 0;
 }
 
-void loop() {
-  static char acc[128]; static size_t n = 0;
-  while (Serial.available()) {
-    int c = Serial.read();
-    if (c == '\n' || c == '\r') { if (n) { acc[n] = 0; handle(Serial, acc); n = 0; } }
-    else if (n < sizeof(acc) - 1) acc[n++] = (char)c;
+struct CommandLine {
+  char text[128];
+  size_t length = 0;
+};
+
+static void pollCommands(Stream &port, CommandLine &line) {
+  while (port.available()) {
+    int c = port.read();
+    if (c == '\n' || c == '\r') {
+      if (line.length) {
+        line.text[line.length] = 0;
+        handle(port, line.text);
+        line.length = 0;
+      }
+    } else if (c >= 0 && line.length < sizeof(line.text) - 1) {
+      line.text[line.length++] = (char)c;
+    }
   }
+}
+
+void loop() {
+  static CommandLine usb;
+  pollCommands(Serial, usb);
+#if ARDUINO_USB_CDC_ON_BOOT
+  static CommandLine uart;
+  pollCommands(Serial0, uart);
+#endif
   delay(1);
 }
