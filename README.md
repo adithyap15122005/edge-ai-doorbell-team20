@@ -70,24 +70,13 @@ Upload [the sketch](doorbell_gesture/doorbell_gesture.ino). Then replace COM3 be
 
 ~~~powershell
 .\.venv\Scripts\python.exe board_link.py --port COM3 info
-.\.venv\Scripts\python.exe run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out .tmp/video_ptq2.json
+.\.venv\Scripts\python.exe run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out .tmp/rerun_ptq2.json
 ~~~
 
-For QAT2, export model_qat2.npz, upload again, and use model_qat2.npz and .tmp/video_qat2.json in the last command. These output paths preserve the committed benchmark captures.
+For QAT2, export model_qat2.npz, upload again, and use model_qat2.npz and .tmp/rerun_qat2.json in the last command. These output paths preserve the committed benchmark captures.
 
 To rerun and replace the full capture set, use [the PowerShell helper](tools/measure_board.ps1). Supply a build path without commas and pass -ArduinoCli with the full path to the Arduino CLI if it is missing from PATH.
 
 ~~~powershell
 .\tools\measure_board.ps1 -Port COM3 -BuildRoot D:\team20-doorbell-build
 ~~~
-
-## Demo and submission
-
-| Time | Speaker | Show or explain |
-|---|---|---|
-| 0:00–0:50 | Member 1 | Physical board, gesture traces, the data split, and the float baseline |
-| 0:50–1:40 | Member 2 | PTQ2 INFO and a completed board run. Explain the three weight codes and int32 bias. |
-| 1:40–2:30 | Member 3 | QAT2 INFO and a completed board run. Explain how training with rounding restores accuracy. |
-| 2:30–3:20 | Member 4 | Warm and cold timing, the SIMD speed-up, and the PTQ8 deployment decision |
-
-The submission requires the public repository link, the separate PDF report, and the Google Drive video link with **Anyone with the link** access. Confirm completed member contributions for the report and use the Classroom form when it is posted. The published deadline is **Sunday, 13 December 2026 at 11:59 PM IST**.
