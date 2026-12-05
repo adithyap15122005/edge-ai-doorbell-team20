@@ -202,6 +202,7 @@ struct CommandLine {
   size_t length = 0;
 };
 
+static void pollCommands(Stream &port, CommandLine &line);
 static void pollCommands(Stream &port, CommandLine &line) {
   while (port.available()) {
     int c = port.read();
