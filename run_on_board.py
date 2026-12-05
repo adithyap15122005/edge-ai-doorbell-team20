@@ -12,9 +12,9 @@ Run it once after uploading each model. It:
 and saves everything in results_<model>.json for the notebook.
 """
 import argparse
+import hashlib
 import json
-import sys
-import time
+from pathlib import Path
 
 import numpy as np
 
@@ -28,11 +28,19 @@ def main():
     ap.add_argument("--port", required=True)
     ap.add_argument("--warm", type=int, default=200)
     ap.add_argument("--cold", type=int, default=100)
+    ap.add_argument("--expect", help="verify that the board is running this .npz file")
+    ap.add_argument("--out", type=Path, help="destination for an independent repeat")
     a = ap.parse_args()
+    if not (1 <= a.warm <= 100_000 and 1 <= a.cold <= 100_000):
+        ap.error("--warm and --cold must both be between 1 and 100000")
 
     b = Board(a.port)
     info = b.info()
     name, kernels = info["model"], info["kernels"].split(",")
+    if a.expect:
+        expected = hashlib.sha256(Path(a.expect).read_bytes()).hexdigest()
+        if info.get("model_sha256") != expected:
+            raise RuntimeError(f"board fingerprint does not match {a.expect}; export and upload the model")
     print(f"board model: {name} ({info['model_type']}, {info['weight_bits']}-bit weights), "
           f"{info['model_bytes']:,} bytes of weights and biases")
     if name == "demo":
@@ -42,11 +50,21 @@ def main():
     windows = [get_window(a.team, w, test=True) for w, _ in tl]
     labels = np.array([GESTURES.index(g) for _, g in tl])
 
-    res = dict(team=a.team, model=name, info=info, accuracy={}, answers={}, scores=None, bench=[], place_errors={})
+    res = dict(team=a.team, model=name, info=info, accuracy={}, answers={}, scores=None,
+               bench=[], place_errors={}, bench_errors=[], stream_summary={})
     b.cmd("PLACE flash")
     for k in kernels:
-        print(b.cmd(f"KERNEL {k}"))
+        reply = b.cmd(f"KERNEL {k}")
+        if not reply.startswith("OK"):
+            raise RuntimeError(reply)
+        print(reply)
         preds, summary = b.stream(windows)
+        stats = dict(item.split("=", 1) for item in summary.split())
+        if (len(preds) != len(labels) or stats.get("why") != "end"
+                or int(stats["predictions"]) != len(labels)
+                or int(stats["bad_crc"]) or int(stats["bad_len"])):
+            raise RuntimeError(f"incomplete or corrupt board stream: {summary}")
+        res["stream_summary"][k] = stats
         ans = np.array([p["cls"] for p in preds])
         res["accuracy"][k] = round(float((ans == labels).mean()), 4)
         res["answers"][k] = ans.tolist()
@@ -63,19 +81,32 @@ def main():
             print(f"  {r}")
             continue
         for k in kernels:
-            b.cmd(f"KERNEL {k}")
+            reply = b.cmd(f"KERNEL {k}")
+            if not reply.startswith("OK"):
+                raise RuntimeError(reply)
             for cold, n in ((0, a.warm), (1, a.cold)):
                 r = b.cmd(f"BENCH n={n} cold={cold}", timeout=120)
                 if not r.startswith("BENCH"):
-                    print("  ", r); continue
+                    res["bench_errors"].append(dict(place=place, kernel=k, cold=cold, error=r))
+                    print("  ", r)
+                    continue
                 d = dict(kv.split("=", 1) for kv in r[6:].split())
-                row = dict(place=place, kernel=k, cold=cold, avg_us=float(d["avg_us"]), min_us=int(d["min_us"]), max_us=int(d["max_us"]))
+                if (d["place"], d["kernel"], int(d["cold"]), int(d["n"]), d["window"]) != (
+                        place, k, cold, n, "last_streamed"):
+                    raise RuntimeError(f"unexpected benchmark response: {r}")
+                row = dict(place=place, kernel=k, cold=cold, n=n, window=d["window"],
+                           avg_us=float(d["avg_us"]), min_us=int(d["min_us"]), max_us=int(d["max_us"]))
                 res["bench"].append(row)
                 print(f"  {place:5s} {k:5s} {'cold' if cold else 'warm'}: {row['avg_us']:9.1f} us average "
                       f"(min {row['min_us']}, max {row['max_us']})")
-    b.cmd("PLACE flash"); b.cmd("KERNEL c")
-    out = f"results_{name}.json"
-    json.dump(res, open(out, "w"), indent=1)
+    b.cmd("PLACE flash")
+    b.cmd("KERNEL c")
+    b.close()
+    out = a.out or Path(f"results_{name}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pending = out.with_suffix(out.suffix + ".tmp")
+    pending.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
+    pending.replace(out)
     print(f"saved {out}")
 
 
