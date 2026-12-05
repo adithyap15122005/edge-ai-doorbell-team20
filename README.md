@@ -1,231 +1,93 @@
-# Assignments 3 and 4 (combined): The Doorbell That Reads Your Hand
+# The Doorbell That Reads Your Hand
 
-**AI255TBD Edge AI · Module 3 (Quantised Model Deployment) and Module 4 (Motion Model and Hardware Analysis)**
-Team of four · one ESP32-S3-DevKitC-1 N16R8 per team
+**Team 20 · ontheedge · AI255TBD Edge AI · Assignments 3 and 4**
 
-**Last date of submission: Sunday 13 December 2026, 11:59 PM.** How to submit is at the end of this file.
+We trained a gesture classifier on synthetic motion-sensor data, built a NumPy quantiser, and deployed four versions of the model to an ESP32-S3. The computer streamed raw test windows. The board ran the classification locally.
 
-> **Assignments 3 and 4 are combined into one experiment, to reduce your workload.** Instead of
-> building two separate projects, you follow one model all the way: Assignment 3 is making it
-> small and putting it on the board (tasks 1 to 6), and Assignment 4 is finding out what the
-> hardware does to it (tasks 7 to 9). One notebook, one sketch, one submission, marked
-> against both assignments.
+## Results
 
-Your team is building a smart doorbell with a motion sensor. Visitors don't press a button;
-they gesture at it. A 6-axis motion sensor (accelerometer and gyroscope, like an MPU6050),
-read 50 times a second, and a small neural network running **on the ESP32-S3**, with no
-cloud, must recognise six gestures:
+Each result is based on the same 120 held-out windows. We ran each model on the ESP32-S3 twice. Warm timing below is the mean of the two runs at each model's fastest measured setup.
 
-| gesture | means at the door |
+| Model | Correct with plain C | Correct at fastest setup | Weights and biases | Fastest warm setup |
+|---|---:|---:|---:|---|
+| Float | 115/120 (95.83%) | 115/120 | 162,968 B | 2,241.65 µs · SRAM + C |
+| PTQ8 | 115/120 (95.83%) | 115/120 | 41,048 B | 622.38 µs · SRAM + SIMD |
+| PTQ2 | 62/120 (51.67%) | 60/120 | 41,048 B | 622.40 µs · SRAM + SIMD |
+| QAT2 | 108/120 (90.00%) | 108/120 | 41,048 B | 622.37 µs · SRAM + SIMD |
+
+All four models had **120/120 class agreement with Python using plain C**. PTQ8 also agreed with the float model on all 120 predictions. Quantisation-aware training raised two-bit accuracy by **38.33 percentage points** in the plain C comparison.
+
+**Deployment choice:** PTQ8 in internal SRAM with SIMD. It retained the float baseline's accuracy at about one-quarter of its stored weight-and-bias size. SIMD was **5.22×** as fast as the plain C kernel in SRAM for this model. Both two-bit models used byte-per-weight storage in the measured sketch. Packing their weights would require a decoding step or a different inference kernel.
+
+![PTQ and QAT accuracy across weight precision](ptq_vs_qat.png)
+
+## Files to review
+
+| Artifact | Contents |
 |---|---|
-| idle | nobody there |
-| wave | ring the bell |
-| circle | leave a message |
-| shake | urgent |
-| knock | knock-knock |
-| tilt | do not disturb |
+| [Executed notebook](doorbell_gesture.ipynb) | All nine tasks, the four quantiser TODOs, training outputs, comparisons with the board, and plots |
+| Model archives | [Float](model_float.npz), [PTQ8](model_ptq8.npz), [PTQ2](model_ptq2.npz), and [QAT2](model_qat2.npz) |
+| Main board captures | [Float](results_float.json), [PTQ8](results_ptq8.json), [PTQ2](results_ptq2.json), and [QAT2](results_qat2.json) |
+| [Board repeats](bench_repeat/) | An independent second capture for every model |
+| [Firmware](doorbell_gesture/) | One Arduino sketch, the inference code, and the model header from the last upload (QAT2) |
+| Other figures | [Gesture traces](gestures.png), [placement timings](placement.png), and [deployment comparison](verdict.png) |
+| [Experiment log](EXPERIMENT_LOG.md) | Predictions recorded before the Team 20 runs |
+| [Original assignment brief](ASSIGNMENT_BRIEF.md) | Course instructions, marking requirements, and submission details |
 
-The chip is small. You will train the model, **build your own quantiser** to make it small,
-compare **post-training quantisation (PTQ)** with **quantisation-aware training (QAT)**, put
-it on the board, and then find out what the hardware does to it: **where the model lives in
-memory** and **what code runs it**.
+## How the experiment worked
 
-> **Read this first.** This kit is a template. It was tested, but your laptop, your
-> Python version, your board and your cable are not the ones it was tested on, so
-> **things will break**. That is part of the work. When something fails, read the error,
-> ask an LLM, try a fix, and write down what happened. The sensor data is synthetic. Do not
-> chase accuracy: **understanding what happens to the numbers, from float to integers to
-> the chip, is the whole point.**
+1. **Data and training.** Six gestures were represented as two-second windows sampled at 50 Hz on three accelerometer and three gyroscope channels. The MLP used 600 training windows and was evaluated on 120 separate windows.
+2. **Quantisation.** The notebook calibrated activations using 300 training windows. It sweeps 8, 6, 4, 3, and 2-bit weights, uses int32 bias and dot-product accumulation, and compares PTQ with QAT.
+3. **Board parity.** Each uploaded model reported the SHA-256 fingerprint of its archive through the INFO command. The runner checked that fingerprint and captured the predicted class for every test window.
+4. **Timing.** We tested flash, internal SRAM, and PSRAM. Each condition used 200 warm and 100 cold inferences per run. Int8 models used plain C, ESP-NN ANSI C, and ESP-NN SIMD. The timed interval covers preprocessing and inference on the board and excludes serial transfer and the cache-eviction sweep.
 
-**Find your team number in `TEAMS.csv`.** Your data is made from that number, so always use
-your own number.
+## Reproduce the run
 
----
+### 1. Run the notebook
 
-## Team 20 reproducibility
+Use Python 3.12 and uv. The measured run used Python 3.12.12, NumPy 2.2.6, and PyTorch 2.7.1 CPU. From the repository root on Windows:
 
-This repository uses Team 20 (ontheedge) and the kit's synthetic IMU windows.
-The full class roster stays local. The submitted experiment uses a PC to stream each held-out
-window to the ESP32-S3. All inference runs on the board once the bytes arrive.
+~~~powershell
+uv venv --python 3.12 .venv
+uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
+.\.venv\Scripts\python.exe -m jupyterlab
+~~~
 
-- Open [the executed notebook](doorbell_gesture.ipynb) for the training, quantisation checks,
-  Python/board parity, four figures, and the placement and kernel tables.
-- The four model archives are named model_float.npz, model_ptq8.npz, model_ptq2.npz, and model_qat2.npz.
-- The four main results files preserve the 120 board answers per kernel and raw benchmark
-  summaries. The bench_repeat folder contains an independent repeat for each upload.
-- The sketch's checked-in model.h is the last uploaded model, qat2. Export any other
-  committed archive to reproduce its firmware. The firmware reports the archive's SHA-256
-  fingerprint through INFO and the measurement runner checks it.
-- [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md) contains the forecasts made before the Team 20 runs.
+Run the cells in order with Team 20 selected. Use the committed archives to reproduce the published hardware experiment. If retraining changes an archive fingerprint, re-export, upload, and measure that archive before comparing results.
 
-### Re-run on Windows
+### 2. Configure Arduino and capture a model
 
-1. Create a Python 3.12 virtual environment and install requirements.txt. The recorded
-   run used Python 3.12.12, Torch 2.7.1+cpu, and NumPy 2.2.6.
-2. In Arduino, use Espressif core 3.3.12, ESP32S3 Dev Module, Hardware CDC and JTAG,
-   USB CDC On Boot enabled, OPI PSRAM, 16 MB flash, and 16M Flash (3MB APP/9.9MB FATFS).
-   The sketch also listens over the USB-to-UART bridge. Close any Arduino serial monitor first.
-3. Use the committed archives for the published experiment. Export each one, upload the
-   sketch, then run the following commands. Substitute the port from the first command.
+Use Arduino-ESP32 core 3.3.12 and select **ESP32S3 Dev Module**, **Hardware CDC and JTAG**, **USB CDC On Boot enabled**, **OPI PSRAM**, **16 MB flash**, and **16M Flash (3MB APP/9.9MB FATFS)**. The firmware also accepts commands through the USB-to-UART bridge. Close any serial monitor before running the measurement script.
 
-   ~~~powershell
-   python board_link.py ports
-   python export_model.py model_ptq2.npz
-   # Upload the sketch, then run:
-   python board_link.py --port COM3 info
-   python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz
-   python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out bench_repeat/results_ptq2.json
-   ~~~
+Find the port and export the desired model from the repository root:
 
-   To automate all four uploads, run the helper from the activated workspace with
-   Arduino CLI available. Use -ArduinoCli to pass the full path to the Arduino IDE's bundled
-   CLI if it is missing from PATH. The Arduino build directory must have a comma-free path.
+~~~powershell
+.\.venv\Scripts\python.exe board_link.py ports
+.\.venv\Scripts\python.exe export_model.py model_ptq2.npz
+~~~
 
-   ~~~powershell
-   .\tools\measure_board.ps1 -Port COM3 -BuildRoot D:\team20-doorbell-build
-   ~~~
+Upload [the sketch](doorbell_gesture/doorbell_gesture.ino). Then replace COM3 below with your port if needed:
 
-4. Run the notebook top to bottom. If a new environment changes an archive fingerprint,
-   rebuild and measure that archive before using the resulting benchmark data.
+~~~powershell
+.\.venv\Scripts\python.exe board_link.py --port COM3 info
+.\.venv\Scripts\python.exe run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out .tmp/video_ptq2.json
+~~~
 
-### Video outline for the four team members
+For QAT2, export model_qat2.npz, upload again, and use model_qat2.npz and .tmp/video_qat2.json in the last command. These output paths preserve the committed benchmark captures.
 
-| Time | Speaker | Capture on screen |
+To rerun and replace the full capture set, use [the PowerShell helper](tools/measure_board.ps1). Supply a build path without commas and pass -ArduinoCli with the full path to the Arduino CLI if it is missing from PATH.
+
+~~~powershell
+.\tools\measure_board.ps1 -Port COM3 -BuildRoot D:\team20-doorbell-build
+~~~
+
+## Demo and submission
+
+| Time | Speaker | Show or explain |
 |---|---|---|
-| 0:00–0:50 | Member 1 | Show the board and six gestures. Explain the 50 Hz, two-second windows, the held-out split and float baseline. |
-| 0:50–1:40 | Member 2 | Upload PTQ2, show INFO identifying ptq2, and show run_on_board.py finishing. Explain scales, the ternary codes, and int32 bias. |
-| 1:40–2:30 | Member 3 | Upload QAT2, show INFO identifying qat2, and show run_on_board.py finishing. Explain the STE and point out the PTQ2-to-QAT2 change. |
-| 2:30–3:20 | Member 4 | Use the notebook to explain the actual cold/warm and kernel measurements, then defend the model chosen for the doorbell. |
+| 0:00–0:50 | Member 1 | Physical board, gesture traces, the data split, and the float baseline |
+| 0:50–1:40 | Member 2 | PTQ2 INFO and a completed board run. Explain the three weight codes and int32 bias. |
+| 1:40–2:30 | Member 3 | QAT2 INFO and a completed board run. Explain how training with rounding restores accuracy. |
+| 2:30–3:20 | Member 4 | Warm and cold timing, the SIMD speed-up, and the PTQ8 deployment decision |
 
-Each member has the same speaking time. Record real footage of the physical board and use each member's own voice. The uploads and
-script runs can be recorded in advance and trimmed while keeping both INFO lines and both
-completed result summaries visible. When filming, use
-python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out .tmp/video_ptq2.json
-after uploading PTQ2. Replace ptq2 with qat2 after the second upload. This preserves the original
-measurement files.
-
----
-
-## 1. What is in this folder
-
-| File | What it is | Do you edit it? |
-|---|---|---|
-| `doorbell_gesture.ipynb` | The notebook, in nine tasks. Everything happens here except the board steps. | **Yes: four TODOs** |
-| `team_motion.py` | Your team's sensor data: 600 training windows and **120 held-out test windows**. Each window is 2 s = 100 samples x 6 channels, raw int16. | No |
-| `export_model.py` | Turns one of your saved models (`.npz`) into `doorbell_gesture/model.h`, and checks it. | No |
-| `doorbell_gesture/` | The board sketch. `mlp.h` is the code that runs your model: **read it**, it is short. | You should not need to |
-| `board_link.py` | Talks to the board. | You may extend it |
-| `run_on_board.py` | Every board measurement for the model that is on the board right now. | No |
-
-The sketch comes with a **demo model** (`demo`) already inside, so you can check the board
-works before you train anything. It is only for that check: everything you report must come
-from your own models, and `INFO` shows which model the board is running.
-
----
-
-## 2. Set up
-
-1. Python 3.10 to 3.12, then:
-   ```
-   pip install numpy pyserial matplotlib torch jupyter
-   ```
-   The notebook also runs in **Google Colab** (upload it and `team_motion.py`). Download the
-   `.npz` files it saves; the board steps need them on your laptop.
-2. Arduino IDE with **esp32 by Espressif Systems 3.x**. No extra library: ESP-NN comes with it.
-3. Open `doorbell_gesture/doorbell_gesture.ino`. In **Tools**, set:
-   - Board: **ESP32S3 Dev Module**
-   - USB CDC On Boot: **Enabled**
-   - PSRAM: **OPI PSRAM**
-4. Upload, then check:
-   ```
-   python board_link.py ports
-   python board_link.py --port <PORT> info
-   python run_on_board.py --team <your team> --port <PORT>
-   ```
-   You should see `model demo`, then accuracy and timing lines. Do this **on day one**, so
-   board problems do not surprise you at the end.
-
----
-
-## 3. The nine tasks
-
-Open `doorbell_gesture.ipynb`, set `TEAM`, and work in order. Questions marked **Q** go in
-your report.
-
-1. **The sensor.** Plot one window of each gesture and describe what you see.
-2. **The float model** (given). An MLP, 600 -> 64 -> 32 -> 6, about 41,000 parameters.
-   Its accuracy is the baseline for everything after.
-3. **Your quantiser** (TODOs 1 to 3). Symmetric per-tensor weights, calibrated activation
-   ranges, an int32 bias, and an **integer-only forward pass**: the same maths the board runs.
-   At 8 bits it must agree with the float model. If it does not, find the bug before going on.
-4. **How low can you go?** PTQ at 8, 6, 4, 3 and 2-bit weights. Predict first, then measure.
-5. **The rescue** (TODO 4). `fake_quant` with the straight-through estimator, then
-   quantisation-aware training. One plot of PTQ and QAT against bits.
-6. **Onto the board.** Four models: `float`, `ptq8`, `ptq2`, `qat2`. For each one:
-   ```
-   python export_model.py model_ptq8.npz
-   (upload doorbell_gesture/doorbell_gesture.ino)
-   python run_on_board.py --team <your team> --port <PORT>
-   ```
-   `run_on_board.py` streams your 120 test windows to the board as if they came from the
-   sensor, records every answer, and runs all the timing experiments for tasks 7 and 8.
-   It saves `results_<model>.json`. You also check that the board gives the **same answers
-   as your own `int_forward`**.
-7. **Where does the model live?** The weights in **flash**, then copied to **internal SRAM**,
-   then to **PSRAM**, each timed warm (cache full) and cold (cache emptied first). Which
-   models fit where, and why the times differ.
-8. **Faster maths.** For int8 models, three kernels: your plain loop (`c`), Espressif's
-   ESP-NN in portable C (`ansi`), and ESP-NN using the S3's vector instructions (`simd`).
-   Speed-up, and why the answers are not always identical.
-9. **The verdict.** One table and one plot: every version against size, speed and accuracy.
-   Which would you ship, with which placement and kernel, and why?
-
-You can also try the board by hand: `python board_link.py --port <PORT> send "PLACE psram"`,
-`send "KERNEL simd"`, `send "BENCH n=500 cold=1"`. The commands are listed at the top of
-`doorbell_gesture.ino`.
-
-> **Clues.** Re-running the notebook gives exactly the same models, so board results stay
-> valid; if you change anything before task 6, export and measure all four again. The
-> board's timings change from run to run: run the script twice and see how much. Before you
-> look at task 7 and 8 results, ask an LLM to predict them, and write the prediction down.
-
----
-
-## 4. What to hand in
-
-Submit through the Google Form that will be posted on Classroom, by
-**Sunday 13 December 2026, 11:59 PM**.
-
-1. **A short video (3 to 5 minutes)**, shared from Google Drive with "anyone with the link":
-   the board running at least `ptq2` and `qat2`, `INFO` showing each, and `run_on_board.py`
-   finishing. Every team member speaks for part of it.
-2. **A PDF report** with:
-   - the four plots from the notebook (PTQ vs QAT, placement, verdict, and your gesture plot)
-     and the tables from tasks 6 to 9
-   - your answers to Q1 to Q13
-   - your four TODO functions, explained line by line in your own words
-   - what broke, and how you fixed it
-   - an LLM log: what you asked, what it said, and where it was wrong
-   - who did what
-3. **A GitHub link** with your notebook (with outputs), the four `.npz` models, the four
-   `results_*.json` files, and the sketch exactly as you uploaded it.
-
-Any one of you may be asked to explain any step: what a scale is, why the bias is int32,
-what the straight-through estimator does, why cold runs are slower, and what SIMD means.
-
----
-
-## 5. When things break
-
-| You see | Try |
-|---|---|
-| `NotImplementedError: TODO ...` | A TODO you have not written yet. |
-| An assert in a check cell fails | Read the message: usually a dtype (`Wq` must be `int8`, `bq` must be `int32`) or a value out of range. |
-| int8 PTQ is far below float at 8 bits | A bug in your quantiser. Compare `Wq * w_scale` with `W`; check the bias units; cast to int32 before multiplying. |
-| `export_model.py` refuses your file | Its message names the array and the problem. Fix the function that made it. |
-| `no PONG` | Wrong port, a charge-only cable, or the sketch is not uploaded. Check USB CDC On Boot is Enabled. |
-| `ERR place=sram ... not enough free memory` | That is a result, not a bug: write down how much was needed and how much was free. |
-| `ERR ... float model: ESP-NN only runs int8 layers` | Also a result. `run_on_board.py` skips it for you. |
-| `cold=1 needs PSRAM` | Set Tools > PSRAM: OPI PSRAM and upload again. |
-| The board and your `int_forward` disagree with kernel `c` | Did you upload after exporting? Does `INFO` show the model you think? Did you re-run training after measuring? |
-| PyTorch will not install | Use Colab for the notebook. Only the board steps need your laptop. |
+The submission requires the public repository link, the separate PDF report, and the Google Drive video link with **Anyone with the link** access. Confirm completed member contributions for the report and use the Classroom form when it is posted. The published deadline is **Sunday, 13 December 2026 at 11:59 PM IST**.
