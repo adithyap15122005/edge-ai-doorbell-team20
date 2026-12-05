@@ -42,6 +42,70 @@ your own number.
 
 ---
 
+## Team 20 reproducibility
+
+This repository uses Team 20 (ontheedge) and the kit's synthetic IMU windows.
+The full class roster stays local. The submitted experiment uses a PC to stream each held-out
+window to the ESP32-S3. All inference runs on the board once the bytes arrive.
+
+- Open [the executed notebook](doorbell_gesture.ipynb) for the training, quantisation checks,
+  Python/board parity, four figures, and the placement and kernel tables.
+- The four model archives are named model_float.npz, model_ptq8.npz, model_ptq2.npz, and model_qat2.npz.
+- The four main results files preserve the 120 board answers per kernel and raw benchmark
+  summaries. The bench_repeat folder contains an independent repeat for each upload.
+- The sketch's checked-in model.h is the last uploaded model, qat2. Export any other
+  committed archive to reproduce its firmware. The firmware reports the archive's SHA-256
+  fingerprint through INFO and the measurement runner checks it.
+- [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md) contains the forecasts made before the Team 20 runs.
+
+### Re-run on Windows
+
+1. Create a Python 3.12 virtual environment and install requirements.txt. The recorded
+   run used Python 3.12.12, Torch 2.7.1+cpu, and NumPy 2.2.6.
+2. In Arduino, use Espressif core 3.3.12, ESP32S3 Dev Module, Hardware CDC and JTAG,
+   USB CDC On Boot enabled, OPI PSRAM, 16 MB flash, and 16M Flash (3MB APP/9.9MB FATFS).
+   The sketch also listens over the USB-to-UART bridge. Close any Arduino serial monitor first.
+3. Use the committed archives for the published experiment. Export each one, upload the
+   sketch, then run the following commands. Substitute the port from the first command.
+
+   ~~~powershell
+   python board_link.py ports
+   python export_model.py model_ptq2.npz
+   # Upload the sketch, then run:
+   python board_link.py --port COM3 info
+   python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz
+   python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out bench_repeat/results_ptq2.json
+   ~~~
+
+   To automate all four uploads, run the helper from the activated workspace with
+   Arduino CLI available. Use -ArduinoCli to pass the full path to the Arduino IDE's bundled
+   CLI if it is missing from PATH. The Arduino build directory must have a comma-free path.
+
+   ~~~powershell
+   .\tools\measure_board.ps1 -Port COM3 -BuildRoot D:\team20-doorbell-build
+   ~~~
+
+4. Run the notebook top to bottom. If a new environment changes an archive fingerprint,
+   rebuild and measure that archive before using the resulting benchmark data.
+
+### Video outline for the four team members
+
+| Time | Speaker | Capture on screen |
+|---|---|---|
+| 0:00–0:45 | Member 1 | Show the board and six gestures. Explain the 50 Hz, two-second windows, the held-out split and float baseline. |
+| 0:45–1:35 | Member 2 | Upload PTQ2, show INFO identifying ptq2, and show run_on_board.py finishing. Explain scales, the ternary codes, and int32 bias. |
+| 1:35–2:25 | Member 3 | Upload QAT2, show INFO identifying qat2, and show run_on_board.py finishing. Explain the STE and point out the PTQ2-to-QAT2 change. |
+| 2:25–3:30 | Member 4 | Use the notebook to explain the actual cold/warm and kernel measurements, then defend the model chosen for the doorbell. |
+
+Record real footage of the physical board and use each member's own voice. The uploads and
+script runs can be recorded in advance and trimmed while keeping both INFO lines and both
+completed result summaries visible. When filming, use
+python run_on_board.py --team 20 --port COM3 --expect model_ptq2.npz --out .tmp/video_ptq2.json
+after uploading PTQ2. Replace ptq2 with qat2 after the second upload. This preserves the original
+measurement files.
+
+---
+
 ## 1. What is in this folder
 
 | File | What it is | Do you edit it? |
