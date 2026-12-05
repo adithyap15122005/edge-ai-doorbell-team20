@@ -16,6 +16,8 @@ The .npz must hold (the notebook's save_float() and save_int() write exactly thi
                    in_scale{i} float             scale of the 8-bit activations coming INTO layer i
 """
 import argparse
+import hashlib
+from pathlib import Path
 import os
 
 import numpy as np
@@ -60,9 +62,11 @@ def main():
     if sizes[-1] != len(CLASSES): fail(f"the last layer must give {len(CLASSES)} outputs, not {sizes[-1]}")
     if max(sizes) > 1024: fail("no layer may be wider than 1024")
 
+    fingerprint = hashlib.sha256(Path(a.model).read_bytes()).hexdigest()
     h = [f"// model.h -- written by export_model.py from {os.path.basename(a.model)}. Do not edit; export again.",
          "#pragma once", "#include <stdint.h>",
-         f'#define MODEL_NAME "{name}"', f"#define MODEL_INT8 {int(kind == 'int8')}",
+         f'#define MODEL_NAME "{name}"', f'#define MODEL_SHA256 "{fingerprint}"',
+         f"#define MODEL_INT8 {int(kind == 'int8')}",
          f"#define MODEL_BITS {int(d['bits']) if kind == 'int8' else 32}",
          f'#define MODEL_CLASSES "{",".join(CLASSES)}"', f"#define MODEL_NUM_CLASSES {len(CLASSES)}",
          f"#define MODEL_WINDOW {WINDOW}", f"#define MODEL_CH {CH}",

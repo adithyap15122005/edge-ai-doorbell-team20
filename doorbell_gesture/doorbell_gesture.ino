@@ -28,6 +28,10 @@
 #include "esp_heap_caps.h"
 #include "mlp.h"
 
+#ifndef MODEL_SHA256
+#define MODEL_SHA256 "demo-untracked"
+#endif
+
 static const size_t WIN_BYTES = (size_t)MODEL_WINDOW * MODEL_CH * 2;
 static const size_t MAX_PAYLOAD = 2048;
 static int16_t lastWindow[MODEL_WINDOW * MODEL_CH];   // BENCH runs on this
@@ -76,16 +80,17 @@ static bool kv(const char *line, const char *key, char *out, size_t cap) {
 }
 
 static void cmdInfo(Stream &s) {
-  s.printf("INFO model=%s model_type=%s weight_bits=%d inputs=%d layers=%d model_bytes=%u model_ram=%u "
+  s.printf("INFO model=%s model_sha256=%s model_type=%s weight_bits=%d inputs=%d layers=%d model_bytes=%u model_ram=%u "
            "place=%s kernel=%s kernels=%s cpu_mhz=%u sram_free=%u sram_largest=%u psram_size=%u psram_free=%u "
-           "psram_largest=%u window=%d channels=%d classes=%s\n",
-           MODEL_NAME, MODEL_INT8 ? "int8" : "float32", MODEL_BITS, MLP_IN, MLP_N_LAYERS,
+           "psram_largest=%u dcache_bytes=%u window=%d channels=%d classes=%s\n",
+           MODEL_NAME, MODEL_SHA256, MODEL_INT8 ? "int8" : "float32", MODEL_BITS, MLP_IN, MLP_N_LAYERS,
            (unsigned)mlpWeightBytes(), (unsigned)mlpRamBytes(), placeName, KERNEL_NAMES[kernel],
            MODEL_INT8 ? "c,ansi,simd" : "c", (unsigned)getCpuFrequencyMhz(),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
            (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFreePsram(),
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), MODEL_WINDOW, MODEL_CH, MODEL_CLASSES);
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)CONFIG_ESP32S3_DATA_CACHE_SIZE,
+           MODEL_WINDOW, MODEL_CH, MODEL_CLASSES);
 }
 
 static void cmdPlace(Stream &s, const char *where) {
